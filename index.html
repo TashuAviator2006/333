@@ -1,0 +1,348 @@
+<!DOCTYPE html><html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>👻 Ghost Hybrid v2 – HRi² × Bayesian × Hawkes</title>
+  <style>
+    :root { --bg:#0b0f17; --panel:#121826; --ink:#e6eefc; --muted:#a9b6cf; --good:#23d18b; --warn:#ffcc00; --bad:#ff5370; --accent:#7aa2f7; }
+    * { box-sizing: border-box; }
+    body { background: linear-gradient(180deg,#0b0f17,#0a0d14 30%, #0b0f17 100%); color: var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Inter, "Helvetica Neue", Arial; margin:0; }
+    header { padding: 18px 16px; border-bottom: 1px solid #1b2234; background: rgba(18,24,38,.7); position: sticky; top:0; backdrop-filter: blur(6px); z-index:5; }
+    h1 { margin:0; font-size: 20px; font-weight: 700; letter-spacing:.2px; }
+    .wrap { max-width: 1080px; margin: 18px auto; padding: 0 16px 80px; }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+    @media (min-width: 960px){ .grid{ grid-template-columns: 1.2fr .8fr; } }
+    .card { background: var(--panel); border: 1px solid #1b2234; border-radius: 16px; padding: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+    .card h2 { margin: 6px 0 12px; font-size: 16px; letter-spacing:.3px; }
+    textarea, input, select { width:100%; background:#0e1422; color:var(--ink); border:1px solid #1b2234; border-radius:12px; padding:10px 12px; font-size:13px; outline:none; }
+    textarea { min-height: 180px; resize: vertical; }
+    .row { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:10px 14px; border-radius: 12px; border:1px solid #26304a; background: linear-gradient(180deg,#152038,#0f182b); color: var(--ink); cursor:pointer; font-weight:600; }
+    .btn:hover{ filter: brightness(1.06); }
+    .pill { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; border:1px solid #27314b; background:#0f182b; color:var(--muted); }
+    .kpi { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:10px; }
+    .kpi .box { background:#0e1422; border:1px solid #20283d; border-radius:14px; padding:10px; }
+    .kpi .label { font-size:11px; color:var(--muted); }
+    .kpi .value { font-size:20px; font-weight:700; margin-top:6px; }
+    .pass { color: var(--good); }
+    .fail { color: var(--bad); }
+    .warn { color: var(--warn); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; }
+    .small { font-size: 12px; color: var(--muted); }
+    .divider { height:1px; background:#1b2234; margin:10px 0 12px; }
+    .target { font-size: 14px; font-weight: 700; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>👻 Ghost Hybrid v2 — HRi² × Bayesian × Hawkes <span class="pill">Sri Lanka Time (Asia/Colombo)</span></h1>
+  </header>
+  <div class="wrap">
+    <div class="grid">
+      <!-- Left: Inputs -->
+      <section class="card">
+        <h2>① Paste History (≥200 rounds recommended)</h2>
+        <p class="small">Format: JSON array of objects <span class="mono">[{"t": 1696310400, "odd": 1.87}, ...]</span> — <b>t</b> = epoch seconds, <b>odd</b> = multiplier.</p>
+        <textarea id="history" placeholder='[
+  {"t": 1696310400, "odd": 1.72},
+  {"t": 1696310420, "odd": 12.4},
+  {"t": 1696310440, "odd": 1.20},
+  {"t": 1696310460, "odd": 2.14}
+]'></textarea><div class="divider"></div>
+    <h2>② Optional: Recent Signal Outcomes</h2>
+    <div class="row">
+      <select id="last2">
+        <option value="none">Last 2 unknown</option>
+        <option value="ff">Last 2 = FAIL, FAIL</option>
+        <option value="sf">Last 2 = SUCCESS, FAIL</option>
+        <option value="fs">Last 2 = FAIL, SUCCESS</option>
+        <option value="ss">Last 2 = SUCCESS, SUCCESS</option>
+      </select>
+      <select id="cool50">
+        <option value="auto">Auto-detect ≥50x in last 15min</option>
+        <option value="force">Force TRUE</option>
+        <option value="off">Force FALSE</option>
+      </select>
+    </div>
+    <p class="small">Loss-Skip rules: (a) last 2 fails ⇒ cooldown 3min; (b) ≥50x in last 15min ⇒ cap odds ≤10x; (c) if a <2x streak just ended ⇒ Skip-1.</p>
+
+    <div class="divider"></div>
+    <h2>③ Parameters (Advanced)</h2>
+    <div class="row">
+      <label>
+        <span class="small">Prior pink-rate p₀</span>
+        <input id="p0" type="number" step="0.001" value="0.08" />
+      </label>
+      <label>
+        <span class="small">Bayes Factor threshold</span>
+        <input id="bfThr" type="number" step="0.1" value="10" />
+      </label>
+    </div>
+    <div class="row">
+      <label>
+        <span class="small">Hawkes μ</span>
+        <input id="mu" type="number" step="0.001" value="0.015" />
+      </label>
+      <label>
+        <span class="small">Hawkes α (base)</span>
+        <input id="alpha" type="number" step="0.01" value="0.30" />
+      </label>
+    </div>
+    <div class="row">
+      <label>
+        <span class="small">Hawkes β</span>
+        <input id="beta" type="number" step="0.01" value="0.18" />
+      </label>
+      <label>
+        <span class="small">α bonus for ≥20x</span>
+        <input id="alpha20" type="number" step="0.01" value="0.15" />
+      </label>
+    </div>
+
+    <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
+      <button class="btn" id="run">Run Analyzer</button>
+      <button class="btn" id="demo">Load Demo Data</button>
+      <span class="small">No "now+2/+4" guessing — this computes live readiness only.</span>
+    </div>
+  </section>
+
+  <!-- Right: Outputs -->
+  <section class="card">
+    <h2>Results</h2>
+    <div class="kpi">
+      <div class="box"><div class="label">HRi² Score</div><div class="value" id="hri">–</div></div>
+      <div class="box"><div class="label">Bayes Factor (vs p₀)</div><div class="value" id="bf">–</div></div>
+      <div class="box"><div class="label">Hawkes λ(t)</div><div class="value" id="lambda">–</div></div>
+      <div class="box"><div class="label">Consensus</div><div class="value" id="consensus">–</div></div>
+    </div>
+    <div class="divider"></div>
+    <div id="explain" class="small mono"></div>
+    <div class="divider"></div>
+    <div id="tier" class="target"></div>
+    <div id="targets" class="mono small"></div>
+  </section>
+</div>
+
+<section class="card" style="margin-top:14px;">
+  <h2>Notes</h2>
+  <ol class="small">
+    <li>HRi² = 0.4·D + 0.25·Z + 0.15·S – 0.15·R + 0.25·M. Windows: D(80), Z(max last 50 vs mean/sd 200), S(current low-streak ÷ median low-streak of last 200), R(minutes since ≥20x), M(slope of last 10 ≥10x intervals).</li>
+    <li>Bayesian Gate: Window=50 (≥10x = hit). Prior Beta(1,11) with p₀; posterior Beta(1+hits,11+misses). We approximate BF by comparing posterior vs prior density at p₀.</li>
+    <li>Hawkes: μ + Σ (α [+α20 if spike≥20x])·exp(−β·Δt_minutes) over ≥10x spikes.</li>
+    <li>Loss-Skip filter applied as described; when active we downgrade/skip.</li>
+  </ol>
+</section>
+
+  </div><script>
+// ---------- Utilities ----------
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const mean = arr => arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : 0;
+const std = arr => {
+  if(arr.length<=1) return 0;
+  const m = mean(arr); return Math.sqrt(mean(arr.map(v => (v-m)*(v-m))));
+};
+function median(arr){ if(!arr.length) return 0; const s=[...arr].sort((a,b)=>a-b); const n=s.length; return n%2? s[(n-1)/2] : 0.5*(s[n/2-1]+s[n/2]); }
+function nowSec(){ return Math.floor(Date.now()/1000); }
+
+// log-gamma (Lanczos) for Beta/Gamma utilities
+function logGamma(z){
+  const g=7; const p=[0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];
+  if(z<0.5) return Math.log(Math.PI)-Math.log(Math.sin(Math.PI*z))-logGamma(1-z);
+  z-=1; let x=p[0]; for(let i=1;i<g+2;i++) x+=p[i]/(z+i);
+  const t=z+g+0.5; return 0.5*Math.log(2*Math.PI)+(z+0.5)*Math.log(t)-t+Math.log(x)-Math.log(z+1);
+}
+function logBeta(a,b){ return logGamma(a)+logGamma(b)-logGamma(a+b); }
+function betaPdf(x,a,b){ if(x<=0||x>=1) return 0; return Math.exp((a-1)*Math.log(x)+(b-1)*Math.log(1-x)-logBeta(a,b)); }
+
+// ---------- Parsing & Prep ----------
+function parseHistory(txt){
+  try{
+    const arr = JSON.parse(txt).filter(r => typeof r.odd === 'number' && typeof r.t === 'number')
+                               .sort((a,b)=>a.t-b.t);
+    return arr;
+  }catch(e){ return []; }
+}
+
+function lastN(arr, n){ return arr.slice(Math.max(0, arr.length-n)); }
+
+// ---------- HRi² components ----------
+function densityD(hist){
+  const win = lastN(hist, 80); if(!win.length) return 0; const hits = win.filter(r=>r.odd>=10).length; return hits / win.length; // 0..1
+}
+
+function zScoreZ(hist){
+  const base = lastN(hist, 200); const zwin = lastN(hist, 50);
+  if(base.length<2 || zwin.length===0) return 0;
+  const max50 = Math.max(...zwin.map(r=>r.odd));
+  const mu = mean(base.map(r=>r.odd)); const sd = std(base.map(r=>r.odd));
+  if(sd===0) return 0; return (max50 - mu) / sd; // can be >1
+}
+
+function streakS(hist){
+  // current <2x streak length divided by median of past <2x streaks (within 200)
+  const base = lastN(hist, 200);
+  let cur = 0; for(let i=base.length-1;i>=0;i--){ if(base[i].odd<2) cur++; else break; }
+  // collect all <2x streak lengths in base
+  let runs=[]; let run=0; for(let i=0;i<base.length;i++){ if(base[i].odd<2){ run++; } else { if(run>0) runs.push(run); run=0; } }
+  if(run>0) runs.push(run);
+  const med = Math.max(1, median(runs));
+  return cur / med; // typically 0..~2
+}
+
+function refractoryR(hist){
+  // minutes since last ≥20x
+  for(let i=hist.length-1;i>=0;i--){ if(hist[i].odd>=20){ const dt = (nowSec()-hist[i].t)/60; return Math.exp(-0.12 * Math.max(0, dt)); } }
+  // if never seen, set R small penalty
+  return Math.exp(-0.12 * 999);
+}
+
+function momentumM(hist){
+  // slope of last 10 intervals between ≥10x spikes
+  const spikes = hist.filter(r=>r.odd>=10);
+  if(spikes.length<11) return 0;
+  const times = spikes.map(s=>s.t);
+  const intervals=[]; for(let i=1;i<times.length;i++) intervals.push( (times[i]-times[i-1])/60 ); // minutes
+  const last = lastN(intervals, 10);
+  // simple linear regression of y vs index
+  const x = last.map((_,i)=>i+1);
+  const xm = mean(x), ym = mean(last);
+  let num=0, den=0; for(let i=0;i<last.length;i++){ num += (x[i]-xm)*(last[i]-ym); den += (x[i]-xm)*(x[i]-xm); }
+  const slope = den===0 ? 0 : num/den; // minutes per index
+  // normalize: positive slope = intervals widening (bad), negative = compressing (good). Map to [-1,1]
+  const norm = clamp(-slope / 2.5, -1, 1); // heuristic scale
+  return norm;
+}
+
+function hri2(hist){
+  const D = densityD(hist);
+  const Z = zScoreZ(hist);
+  const S = streakS(hist);
+  const R = refractoryR(hist);
+  const M = momentumM(hist);
+  const score = 0.4*D + 0.25*Z + 0.15*S - 0.15*R + 0.25*M;
+  return {score, parts:{D,Z,S,R,M}};
+}
+
+// ---------- Bayesian Gate ----------
+function bayesFactor(hist, p0=0.08){
+  const win = lastN(hist, 50); if(win.length===0) return {bf:0, hits:0, misses:0, post:{a:1,b:11}};
+  const hits = win.filter(r=>r.odd>=10).length; const misses = win.length - hits;
+  // Prior Beta(1,11) as specified
+  const priorA = 1, priorB = 11;
+  const postA = 1 + hits; const postB = 11 + misses;
+  // Approximate BF by density ratio at p0 (posterior vs prior)
+  const postDen = betaPdf(p0, postA, postB);
+  const priorDen = betaPdf(p0, priorA, priorB);
+  const bf = (priorDen===0) ? 0 : (postDen / priorDen);
+  return { bf, hits, misses, post:{a:postA,b:postB} };
+}
+
+// ---------- Hawkes ----------
+function hawkesLambda(hist, mu=0.015, alpha=0.30, beta=0.18, alpha20=0.15){
+  const spikes = hist.filter(r=>r.odd>=10);
+  let lam = mu;
+  const tNow = nowSec();
+  for(const s of spikes){
+    const dtMin = Math.max(0, (tNow - s.t)/60);
+    const a = s.odd>=20 ? (alpha+alpha20) : alpha;
+    lam += a * Math.exp(-beta * dtMin);
+  }
+  return lam;
+}
+
+// ---------- Loss-Skip ----------
+function lossSkipActive(last2, hist){
+  let cooldown = false, cap10=false, skip1=false;
+  if(last2==='ff') cooldown=true;
+  // ≥50x in last 15min
+  const tNow = nowSec();
+  const has50 = hist.some(r => r.odd>=50 && (tNow - r.t) <= 15*60);
+  if(has50) cap10=true;
+  // if a <2x streak just ended in the last round
+  const base = lastN(hist, 200);
+  let cur=0; for(let i=base.length-1;i>=0;i--){ if(base[i].odd<2) cur++; else break; }
+  // ended if current (last) is >=2 and previous were <2
+  if(base.length>=2){
+    const last = base[base.length-1].odd;
+    const prev = base[base.length-2].odd;
+    if(last>=2 && prev<2 && cur===0) skip1 = true;
+  }
+  return {cooldown, cap10, skip1, has50};
+}
+
+// ---------- Tiering ----------
+function classifyTier(hriScore, bf, lam, lossFlags, thresholds={hri:1.1, bf:10, lam:0.32}){
+  const pass = (hriScore>=thresholds.hri) && (bf>=thresholds.bf) && (lam>thresholds.lam) && !lossFlags.cooldown;
+  if(!pass) return {pass:false, tier:"NO-SIGNAL", targets:[], reason:"Consensus not met or cooldown active"};
+  // Targets
+  if(lossFlags.cap10) return {pass:true, tier:"Tier-1 (Super Safe)", targets:["7x","10x"], reason:"≥50x in last 15min → cap ≤10x"};
+  // Otherwise decide Tier by margins
+  const strength = (hriScore-1.1) + Math.log10(Math.max(1,bf)) + (lam-0.32)*3;
+  if(strength>1.1) return {pass:true, tier:"Tier-2 (Mid Safe)", targets:["10x","12x"], reason:"Strong margins"};
+  return {pass:true, tier:"Tier-1 (Super Safe)", targets:["7x","10x"], reason:"Meets thresholds"};
+}
+
+// ---------- Orchestrator ----------
+function run(){
+  const hist = parseHistory(document.getElementById('history').value);
+  const out = (id,html)=>document.getElementById(id).innerHTML = html;
+  if(hist.length===0){ out('explain','No/invalid history. Paste ≥200 rounds.'); ['hri','bf','lambda','consensus','tier','targets'].forEach(id=>out(id,'–')); return; }
+
+  const p0 = parseFloat(document.getElementById('p0').value || '0.08');
+  const bfThr = parseFloat(document.getElementById('bfThr').value || '10');
+  const mu = parseFloat(document.getElementById('mu').value || '0.015');
+  const alpha = parseFloat(document.getElementById('alpha').value || '0.30');
+  const beta = parseFloat(document.getElementById('beta').value || '0.18');
+  const alpha20 = parseFloat(document.getElementById('alpha20').value || '0.15');
+
+  const last2 = document.getElementById('last2').value;
+  const coolMode = document.getElementById('cool50').value;
+
+  const H = hri2(hist);
+  const B = bayesFactor(hist, p0);
+  // override ≥50x flag option if needed
+  const ls = lossSkipActive(last2, hist);
+  if(coolMode==='force') ls.cap10 = true; else if(coolMode==='off') ls.cap10 = false;
+
+  const lam = hawkesLambda(hist, mu, alpha, beta, alpha20);
+  const thr = {hri:1.1, bf:bfThr, lam:0.32};
+  const cls = classifyTier(H.score, B.bf, lam, ls, thr);
+
+  const fmt = x => (typeof x==='number' && isFinite(x))? (Math.round(x*100)/100).toFixed(2) : '–';
+
+  out('hri', `<span class="${H.score>=thr.hri? 'pass':'fail'}">${fmt(H.score)}</span>`);
+  out('bf', `<span class="${B.bf>=thr.bf? 'pass':'fail'}">${fmt(B.bf)}</span> <span class="small muted">(hits ${B.hits} / ${B.hits+B.misses})</span>`);
+  out('lambda', `<span class="${lam>thr.lam? 'pass':'fail'}">${fmt(lam)}</span>`);
+
+  const consensusTxt = (H.score>=thr.hri? 'HRi² ✅':'HRi² ❌') + ' · ' + (B.bf>=thr.bf? 'Bayes ✅':'Bayes ❌') + ' · ' + (lam>thr.lam? 'Hawkes ✅':'Hawkes ❌') + (ls.cooldown? ' · Cooldown ⏸️':'' ) + (ls.cap10? ' · Cap≤10x 🛡️':'' ) + (ls.skip1? ' · Skip‑1 🔒':'' );
+  out('consensus', consensusTxt);
+
+  out('explain', `Parts → D:${fmt(H.parts.D)} Z:${fmt(H.parts.Z)} S:${fmt(H.parts.S)} R:${fmt(H.parts.R)} M:${fmt(H.parts.M)} | p0=${p0}, posterior Beta(${B.post.a},${B.post.b})`);
+  out('tier', cls.pass ? `${cls.tier}` : `<span class="fail">${cls.tier}</span>`);
+  out('targets', cls.pass ? `Suggested targets → ${cls.targets.join(' / ')}  ·  Reason: ${cls.reason}` : `Reason: ${cls.reason}`);
+}
+
+// Demo data generator (synthetic): roughly 220 rounds with sporadic spikes
+function loadDemo(){
+  const N = 220; const start = nowSec()-N*20; // 20s between rounds
+  const data=[]; let lastSpike=start-600; // encourage some spikes
+  for(let i=0;i<N;i++){
+    const t = start + i*20;
+    let odd = 1 + Math.random()*1.5; // 1..2.5
+    if(Math.random()<0.08 || (t-lastSpike>240 && Math.random()<0.2)){
+      // spike
+      odd = 5 + Math.random()*20; // 5..25x
+      if(Math.random()<0.1) odd = 50 + Math.random()*30; // rare 50x+
+      lastSpike=t;
+    }
+    data.push({t, odd: Math.round(odd*100)/100});
+  }
+  document.getElementById('history').value = JSON.stringify(data, null, 2);
+}
+
+document.getElementById('run').addEventListener('click', run);
+
+document.getElementById('demo').addEventListener('click', ()=>{ loadDemo(); run(); });
+</script></body>
+</html>
